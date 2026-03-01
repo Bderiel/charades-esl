@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ACTIONS_100, ANIMALS_100, FOODS_200 } from '@/data/common-word-banks'
 import { TOP_100_MOVIES } from '@/data/top-movies'
 
@@ -147,6 +148,8 @@ const fetchPhotoForTerm = async (term: string): Promise<string | null> => {
 }
 
 function App() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [language, setLanguage] = useState<Language>('es')
   const [showBothLanguages, setShowBothLanguages] = useState(false)
   const [categoryEnabled, setCategoryEnabled] = useState<Record<Category, boolean>>({
@@ -627,242 +630,289 @@ function App() {
     void topUpDeck(PREFETCH_BEFORE_ROUND)
   }
 
+  const isGamePage = location.pathname === '/game'
+
   return (
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-6 p-4 md:p-8">
-      <section className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
-        <Card className="border-2 border-primary/20 bg-card/90 backdrop-blur-sm">
-          <CardHeader>
-            <CardTitle className="text-3xl">Charades / Charadas</CardTitle>
-            <CardDescription>
-              Free Wikimedia photos only. Round deck is preloaded before start and topped up during play.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="round-duration">Round time (seconds)</Label>
-                <Input
-                  id="round-duration"
-                  type="number"
-                  min={30}
-                  value={roundDuration}
-                  onChange={(event) => {
-                    const next = Number(event.target.value)
-                    if (Number.isFinite(next) && next >= 30) {
-                      setRoundDuration(next)
-                      if (!isRoundActive) {
-                        setTimeLeft(next)
-                      }
-                    }
-                  }}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="skip-unlock">Skip unlock (seconds)</Label>
-                <Input
-                  id="skip-unlock"
-                  type="number"
-                  min={0}
-                  value={skipUnlockSeconds}
-                  onChange={(event) => {
-                    const next = Number(event.target.value)
-                    if (Number.isFinite(next) && next >= 0) {
-                      setSkipUnlockSeconds(next)
-                    }
-                  }}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="score-limit">Score limit</Label>
-                <Input
-                  id="score-limit"
-                  type="number"
-                  min={1}
-                  value={scoreLimit}
-                  onChange={(event) => {
-                    const next = Number(event.target.value)
-                    if (Number.isFinite(next) && next >= 1) {
-                      setScoreLimit(next)
-                    }
-                  }}
-                />
-              </div>
-            </div>
+      {isGamePage ? (
+        <>
+          <div className="flex items-center justify-between">
+            <h1 className="text-2xl font-bold">Game</h1>
+            <Button onClick={() => navigate('/')} variant="outline">
+              Settings
+            </Button>
+          </div>
 
-            <div className="space-y-3 rounded-lg border bg-secondary/30 p-4">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="language-toggle" className="font-semibold">
-                  Language
-                </Label>
-                <div className="flex items-center gap-2">
-                  <Badge variant={language === 'en' ? 'default' : 'secondary'}>EN</Badge>
-                  <Switch
-                    id="language-toggle"
-                    checked={language === 'es'}
-                    onCheckedChange={(checked) => setLanguage(checked ? 'es' : 'en')}
+          <section className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+            <Card className="border-2 border-primary/25">
+              <CardHeader>
+                <CardTitle className="text-xl">Game Board</CardTitle>
+                <CardDescription>
+                  Skip unlocks after {skipUnlockSeconds}s. Correct answer adds points and restores timer to 15s minimum.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <div className="grid grid-cols-2 gap-3">
+                  {TEAM_NAMES.map((team, index) => (
+                    <div
+                      key={team}
+                      className={`rounded-lg border p-3 ${index === activeTeam ? 'border-primary bg-primary/10' : 'border-border'}`}
+                    >
+                      <p className="font-semibold">{team}</p>
+                      <p className="text-2xl font-bold">{teamScores[index]}</p>
+                      <p className="text-xs text-muted-foreground">Turns: {turnsPlayed[index]}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="rounded-lg border p-3 text-center">
+                  <p className="text-xs uppercase text-muted-foreground">Total Points (Game)</p>
+                  <p className="text-lg font-bold">{gameTotalPoints}</p>
+                </div>
+
+                <div className="rounded-xl border bg-muted/35 p-4 text-center">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Word</p>
+                  <p className="mt-2 text-3xl font-extrabold leading-tight">{visibleWord}</p>
+                  {isRoundActive && currentCategory ? (
+                    <p className="mt-2 text-sm font-semibold text-muted-foreground">Category: {currentCategory}</p>
+                  ) : null}
+                  {isRoundActive && currentCard ? (
+                    <img
+                      src={currentCard.imageUrl}
+                      alt={currentWord}
+                      className="mx-auto mt-4 h-52 w-full max-w-md rounded-lg border object-cover"
+                    />
+                  ) : (
+                    <div className="mx-auto mt-4 flex h-52 w-full max-w-md items-center justify-center rounded-lg border bg-background text-sm text-muted-foreground">
+                      {isLoadingPhotos
+                        ? 'Loading image cards...'
+                        : language === 'es'
+                          ? 'Imagen oculta hasta iniciar la ronda'
+                          : 'Image hidden until round starts'}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 text-center">
+                  <div className="rounded-lg border p-3">
+                    <p className="text-xs uppercase text-muted-foreground">Round</p>
+                    <p className="text-lg font-bold">#{roundNumber}</p>
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <p className="text-xs uppercase text-muted-foreground">Time Left</p>
+                    <p className="text-lg font-bold">{timeLeft}s</p>
+                  </div>
+                  <div className="rounded-lg border p-3">
+                    <p className="text-xs uppercase text-muted-foreground">Round Points</p>
+                    <p className="text-lg font-bold">{roundPoints}</p>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border p-3 text-center">
+                  <p className="text-xs uppercase text-muted-foreground">Skip Timer</p>
+                  <p className="text-lg font-bold">{canSkip ? (language === 'es' ? 'Listo' : 'Ready') : `${skipCountdown}s`}</p>
+                </div>
+
+                <div className="rounded-lg border p-3 text-center">
+                  <p className="text-xs uppercase text-muted-foreground">Photo Cards Ready</p>
+                  <p className="text-lg font-bold">{photoDeck.length}</p>
+                </div>
+
+                {winner !== null ? (
+                  <div className="rounded-lg border border-primary bg-primary/10 p-3 text-center text-sm font-semibold">
+                    {TEAM_NAMES[winner]} wins at {teamScores[winner]} points.
+                  </div>
+                ) : suddenDeathTeam !== null ? (
+                  <div className="rounded-lg border border-primary bg-primary/10 p-3 text-center text-sm font-semibold">
+                    Sudden death: {TEAM_NAMES[suddenDeathTeam]} round.
+                  </div>
+                ) : null}
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Button onClick={() => void startRound()} disabled={isRoundActive || winner !== null || isLoadingPhotos}>
+                    {suddenDeathTeam !== null ? 'Start Sudden Death' : 'Start Round'} ({TEAM_NAMES[activeTeam]})
+                  </Button>
+                  <Button onClick={handleCorrect} disabled={!isRoundActive || !currentCard} variant="secondary">
+                    Correct Guess (+1)
+                  </Button>
+                  <Button onClick={handleSkip} disabled={!canSkip || !currentCard} variant="outline">
+                    Skip {canSkip ? '' : `(in ${skipCountdown}s)`}
+                  </Button>
+                  <Button onClick={endRound} disabled={!isRoundActive} variant="ghost">
+                    End Round
+                  </Button>
+                </div>
+
+                <Button className="w-full" onClick={handleResetGame} variant="destructive">
+                  Reset Game
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Round History</CardTitle>
+                <CardDescription>Points scored each round by team.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {roundHistory.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No completed rounds yet.</p>
+                ) : (
+                  <div className="grid gap-2">
+                    {roundHistory.map((entry) => (
+                      <div key={`${entry.round}-${entry.team}`} className="rounded-md border p-3 text-sm">
+                        <p className="font-semibold">Round {entry.round}</p>
+                        <p>{TEAM_NAMES[entry.team]}</p>
+                        <p className="text-muted-foreground">Points: {entry.points}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </section>
+        </>
+      ) : (
+        <>
+          <Card className="border-2 border-primary/20 bg-card/90 backdrop-blur-sm">
+            <CardHeader>
+              <CardTitle className="text-3xl">Charades / Charadas</CardTitle>
+              <CardDescription>
+                Configure game settings, then continue to the game page to play.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="space-y-2">
+                  <Label htmlFor="round-duration">Round time (seconds)</Label>
+                  <Input
+                    id="round-duration"
+                    type="number"
+                    min={30}
+                    value={roundDuration}
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      if (Number.isFinite(next) && next >= 30) {
+                        setRoundDuration(next)
+                        if (!isRoundActive) {
+                          setTimeLeft(next)
+                        }
+                      }
+                    }}
                   />
-                  <Badge variant={language === 'es' ? 'default' : 'secondary'}>ES</Badge>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="skip-unlock">Skip unlock (seconds)</Label>
+                  <Input
+                    id="skip-unlock"
+                    type="number"
+                    min={0}
+                    value={skipUnlockSeconds}
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      if (Number.isFinite(next) && next >= 0) {
+                        setSkipUnlockSeconds(next)
+                      }
+                    }}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="score-limit">Score limit</Label>
+                  <Input
+                    id="score-limit"
+                    type="number"
+                    min={1}
+                    value={scoreLimit}
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      if (Number.isFinite(next) && next >= 1) {
+                        setScoreLimit(next)
+                      }
+                    }}
+                  />
                 </div>
               </div>
-              <div className="flex items-center justify-between">
-                <Label htmlFor="show-both-toggle" className="font-semibold">
-                  Show both (EN/ES)
-                </Label>
-                <Switch id="show-both-toggle" checked={showBothLanguages} onCheckedChange={setShowBothLanguages} />
-              </div>
-              <p className="text-sm text-muted-foreground">Toggle words between English and Spanish at any time.</p>
-            </div>
 
-            <div className="space-y-3 rounded-lg border p-4">
-              <p className="text-sm font-semibold">Categories</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(Object.keys(CATEGORY_LABELS) as Category[]).map((category) => (
-                  <div key={category} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
-                    <Label htmlFor={category}>{CATEGORY_LABELS[category]}</Label>
+              <div className="space-y-3 rounded-lg border bg-secondary/30 p-4">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="language-toggle" className="font-semibold">
+                    Language
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Badge variant={language === 'en' ? 'default' : 'secondary'}>EN</Badge>
                     <Switch
-                      id={category}
-                      checked={categoryEnabled[category]}
-                      disabled={isRoundActive}
-                      onCheckedChange={(checked) => {
-                        setCategoryEnabled((prev) => ({
-                          ...prev,
-                          [category]: checked,
-                        }))
-                      }}
+                      id="language-toggle"
+                      checked={language === 'es'}
+                      onCheckedChange={(checked) => setLanguage(checked ? 'es' : 'en')}
                     />
+                    <Badge variant={language === 'es' ? 'default' : 'secondary'}>ES</Badge>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="show-both-toggle" className="font-semibold">
+                    Show both (EN/ES)
+                  </Label>
+                  <Switch id="show-both-toggle" checked={showBothLanguages} onCheckedChange={setShowBothLanguages} />
+                </div>
+                <p className="text-sm text-muted-foreground">Toggle words between English and Spanish at any time.</p>
+              </div>
+
+              <div className="space-y-3 rounded-lg border p-4">
+                <p className="text-sm font-semibold">Categories</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(Object.keys(CATEGORY_LABELS) as Category[]).map((category) => (
+                    <div key={category} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+                      <Label htmlFor={category}>{CATEGORY_LABELS[category]}</Label>
+                      <Switch
+                        id={category}
+                        checked={categoryEnabled[category]}
+                        disabled={isRoundActive}
+                        onCheckedChange={(checked) => {
+                          setCategoryEnabled((prev) => ({
+                            ...prev,
+                            [category]: checked,
+                          }))
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+                {isRoundActive ? (
+                  <p className="text-xs text-muted-foreground">Category toggles are locked during an active round.</p>
+                ) : null}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-2 border-primary/25">
+            <CardHeader>
+              <CardTitle className="text-xl">Ready To Play</CardTitle>
+              <CardDescription>Open the game page to run rounds with your saved settings.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                {TEAM_NAMES.map((team, index) => (
+                  <div
+                    key={team}
+                    className={`rounded-lg border p-3 ${index === activeTeam ? 'border-primary bg-primary/10' : 'border-border'}`}
+                  >
+                    <p className="font-semibold">{team}</p>
+                    <p className="text-2xl font-bold">{teamScores[index]}</p>
+                    <p className="text-xs text-muted-foreground">Turns: {turnsPlayed[index]}</p>
                   </div>
                 ))}
               </div>
-              {isRoundActive ? (
-                <p className="text-xs text-muted-foreground">Category toggles are locked during an active round.</p>
-              ) : null}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-2 border-primary/25">
-          <CardHeader>
-            <CardTitle className="text-xl">Game Board</CardTitle>
-            <CardDescription>
-              Skip unlocks after {skipUnlockSeconds}s. Correct answer adds points and restores timer to 15s minimum.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="grid grid-cols-2 gap-3">
-              {TEAM_NAMES.map((team, index) => (
-                <div
-                  key={team}
-                  className={`rounded-lg border p-3 ${index === activeTeam ? 'border-primary bg-primary/10' : 'border-border'}`}
-                >
-                  <p className="font-semibold">{team}</p>
-                  <p className="text-2xl font-bold">{teamScores[index]}</p>
-                  <p className="text-xs text-muted-foreground">Turns: {turnsPlayed[index]}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="rounded-lg border p-3 text-center">
-              <p className="text-xs uppercase text-muted-foreground">Total Points (Game)</p>
-              <p className="text-lg font-bold">{gameTotalPoints}</p>
-            </div>
-
-            <div className="rounded-xl border bg-muted/35 p-4 text-center">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Word</p>
-              <p className="mt-2 text-3xl font-extrabold leading-tight">{visibleWord}</p>
-              {isRoundActive && currentCategory ? (
-                <p className="mt-2 text-sm font-semibold text-muted-foreground">Category: {currentCategory}</p>
-              ) : null}
-              {isRoundActive && currentCard ? (
-                <img
-                  src={currentCard.imageUrl}
-                  alt={currentWord}
-                  className="mx-auto mt-4 h-52 w-full max-w-md rounded-lg border object-cover"
-                />
-              ) : (
-                <div className="mx-auto mt-4 flex h-52 w-full max-w-md items-center justify-center rounded-lg border bg-background text-sm text-muted-foreground">
-                  {isLoadingPhotos ? 'Loading image cards...' : language === 'es' ? 'Imagen oculta hasta iniciar la ronda' : 'Image hidden until round starts'}
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-lg border p-3">
-                <p className="text-xs uppercase text-muted-foreground">Round</p>
-                <p className="text-lg font-bold">#{roundNumber}</p>
+              <div className="rounded-lg border p-3 text-center">
+                <p className="text-xs uppercase text-muted-foreground">Photo Cards Ready</p>
+                <p className="text-lg font-bold">{photoDeck.length}</p>
               </div>
-              <div className="rounded-lg border p-3">
-                <p className="text-xs uppercase text-muted-foreground">Time Left</p>
-                <p className="text-lg font-bold">{timeLeft}s</p>
-              </div>
-              <div className="rounded-lg border p-3">
-                <p className="text-xs uppercase text-muted-foreground">Round Points</p>
-                <p className="text-lg font-bold">{roundPoints}</p>
-              </div>
-            </div>
-
-            <div className="rounded-lg border p-3 text-center">
-              <p className="text-xs uppercase text-muted-foreground">Skip Timer</p>
-              <p className="text-lg font-bold">{canSkip ? (language === 'es' ? 'Listo' : 'Ready') : `${skipCountdown}s`}</p>
-            </div>
-
-            <div className="rounded-lg border p-3 text-center">
-              <p className="text-xs uppercase text-muted-foreground">Photo Cards Ready</p>
-              <p className="text-lg font-bold">{photoDeck.length}</p>
-            </div>
-
-            {winner !== null ? (
-              <div className="rounded-lg border border-primary bg-primary/10 p-3 text-center text-sm font-semibold">
-                {TEAM_NAMES[winner]} wins at {teamScores[winner]} points.
-              </div>
-            ) : suddenDeathTeam !== null ? (
-              <div className="rounded-lg border border-primary bg-primary/10 p-3 text-center text-sm font-semibold">
-                Sudden death: {TEAM_NAMES[suddenDeathTeam]} round.
-              </div>
-            ) : null}
-
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Button onClick={() => void startRound()} disabled={isRoundActive || winner !== null || isLoadingPhotos}>
-                {suddenDeathTeam !== null ? 'Start Sudden Death' : 'Start Round'} ({TEAM_NAMES[activeTeam]})
+              <Button onClick={() => navigate('/game')} disabled={activeEntries.length === 0} className="w-full">
+                Go To Game
               </Button>
-              <Button onClick={handleCorrect} disabled={!isRoundActive || !currentCard} variant="secondary">
-                Correct Guess (+1)
-              </Button>
-              <Button onClick={handleSkip} disabled={!canSkip || !currentCard} variant="outline">
-                Skip {canSkip ? '' : `(in ${skipCountdown}s)`}
-              </Button>
-              <Button onClick={endRound} disabled={!isRoundActive} variant="ghost">
-                End Round
-              </Button>
-            </div>
-
-            <Button className="w-full" onClick={handleResetGame} variant="destructive">
-              Reset Game
-            </Button>
-          </CardContent>
-        </Card>
-      </section>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Round History</CardTitle>
-          <CardDescription>Points scored each round by team.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {roundHistory.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No completed rounds yet.</p>
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {roundHistory.map((entry) => (
-                <div key={`${entry.round}-${entry.team}`} className="rounded-md border p-3 text-sm">
-                  <p className="font-semibold">Round {entry.round}</p>
-                  <p>{TEAM_NAMES[entry.team]}</p>
-                  <p className="text-muted-foreground">Points: {entry.points}</p>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+        </>
+      )}
     </main>
   )
 }
