@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import confetti from 'canvas-confetti'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ACTIONS_100, ANIMALS_100, FOODS_200 } from '@/data/common-word-banks'
 import { TOP_100_MOVIES } from '@/data/top-movies'
@@ -179,10 +181,12 @@ function App() {
   const [roundHistory, setRoundHistory] = useState<RoundResult[]>([])
   const [statusMessage, setStatusMessage] = useState('Loading photo words...')
   const [isLoadingPhotos, setIsLoadingPhotos] = useState(false)
+  const [isWinDialogOpen, setIsWinDialogOpen] = useState(false)
   const [hasHydrated, setHasHydrated] = useState(false)
 
   const loadingPhotosRef = useRef(false)
   const photoDeckRef = useRef<PhotoCard[]>([])
+  const previousWinnerRef = useRef<number | null>(null)
 
   const gameTotalPoints = teamScores[0] + teamScores[1]
 
@@ -627,23 +631,75 @@ function App() {
     setTimeLeft(roundDuration)
     setPhotoDeck([])
     setStatusMessage('Loading photo words...')
+    setIsWinDialogOpen(false)
     void topUpDeck(PREFETCH_BEFORE_ROUND)
   }
 
   const isGamePage = location.pathname === '/game'
 
+  useEffect(() => {
+    if (!hasHydrated) {
+      return
+    }
+
+    const justWon = winner !== null && previousWinnerRef.current === null
+    previousWinnerRef.current = winner
+
+    if (!justWon) {
+      return
+    }
+
+    setIsWinDialogOpen(true)
+
+    const end = Date.now() + 2600
+    const colors = ['#f97316', '#facc15', '#22c55e', '#0ea5e9']
+
+    const frame = () => {
+      confetti({
+        particleCount: 4,
+        angle: 60,
+        spread: 60,
+        origin: { x: 0 },
+        colors,
+      })
+      confetti({
+        particleCount: 4,
+        angle: 120,
+        spread: 60,
+        origin: { x: 1 },
+        colors,
+      })
+
+      if (Date.now() < end) {
+        requestAnimationFrame(frame)
+      }
+    }
+
+    frame()
+  }, [hasHydrated, winner])
+
   return (
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-6 p-4 md:p-8">
       {isGamePage ? (
         <>
-          <div className="flex items-center justify-between">
-            <h1 className="text-2xl font-bold">Game</h1>
-            <Button onClick={() => navigate('/')} variant="outline">
-              Settings
-            </Button>
+          <div className="sticky top-2 z-10 rounded-xl border bg-card/95 p-3 shadow-sm backdrop-blur">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => void startRound()} disabled={isRoundActive || winner !== null || isLoadingPhotos}>
+                {suddenDeathTeam !== null ? 'Start Sudden Death' : 'Start Round'} ({TEAM_NAMES[activeTeam]})
+              </Button>
+              <Button onClick={endRound} disabled={!isRoundActive} variant="ghost">
+                End Round
+              </Button>
+              <Button onClick={handleResetGame} variant="destructive">
+                Reset Game
+              </Button>
+              <Button onClick={() => navigate('/')} variant="outline" className="ml-auto">
+                Settings
+              </Button>
+            </div>
           </div>
 
-          <section className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+          <section className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
             <Card className="border-2 border-primary/25">
               <CardHeader>
                 <CardTitle className="text-xl">Game Board</CardTitle>
@@ -651,7 +707,7 @@ function App() {
                   Skip unlocks after {skipUnlockSeconds}s. Correct answer adds points and restores timer to 15s minimum.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-5">
+              <CardContent className="space-y-4">
                 <div className="grid grid-cols-2 gap-3">
                   {TEAM_NAMES.map((team, index) => (
                     <div
@@ -665,12 +721,30 @@ function App() {
                   ))}
                 </div>
 
-                <div className="rounded-lg border p-3 text-center">
-                  <p className="text-xs uppercase text-muted-foreground">Total Points (Game)</p>
-                  <p className="text-lg font-bold">{gameTotalPoints}</p>
+                <div className="grid grid-cols-2 gap-2 text-center md:grid-cols-5">
+                  <div className="rounded-lg border p-2">
+                    <p className="text-xs uppercase text-muted-foreground">Total</p>
+                    <p className="text-base font-bold">{gameTotalPoints}</p>
+                  </div>
+                  <div className="rounded-lg border p-2">
+                    <p className="text-xs uppercase text-muted-foreground">Round</p>
+                    <p className="text-base font-bold">#{roundNumber}</p>
+                  </div>
+                  <div className="rounded-lg border p-2">
+                    <p className="text-xs uppercase text-muted-foreground">Time</p>
+                    <p className="text-base font-bold">{timeLeft}s</p>
+                  </div>
+                  <div className="rounded-lg border p-2">
+                    <p className="text-xs uppercase text-muted-foreground">Points</p>
+                    <p className="text-base font-bold">{roundPoints}</p>
+                  </div>
+                  <div className="rounded-lg border p-2">
+                    <p className="text-xs uppercase text-muted-foreground">Skip</p>
+                    <p className="text-base font-bold">{canSkip ? (language === 'es' ? 'Listo' : 'Ready') : `${skipCountdown}s`}</p>
+                  </div>
                 </div>
 
-                <div className="rounded-xl border bg-muted/35 p-4 text-center">
+                <div className="rounded-xl border bg-muted/35 p-3 text-center">
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">Word</p>
                   <p className="mt-2 text-3xl font-extrabold leading-tight">{visibleWord}</p>
                   {isRoundActive && currentCategory ? (
@@ -680,10 +754,10 @@ function App() {
                     <img
                       src={currentCard.imageUrl}
                       alt={currentWord}
-                      className="mx-auto mt-4 h-52 w-full max-w-md rounded-lg border object-cover"
+                      className="mx-auto mt-3 h-44 w-full max-w-md rounded-lg border object-cover"
                     />
                   ) : (
-                    <div className="mx-auto mt-4 flex h-52 w-full max-w-md items-center justify-center rounded-lg border bg-background text-sm text-muted-foreground">
+                    <div className="mx-auto mt-3 flex h-44 w-full max-w-md items-center justify-center rounded-lg border bg-background text-sm text-muted-foreground">
                       {isLoadingPhotos
                         ? 'Loading image cards...'
                         : language === 'es'
@@ -691,31 +765,6 @@ function App() {
                           : 'Image hidden until round starts'}
                     </div>
                   )}
-                </div>
-
-                <div className="grid grid-cols-3 gap-3 text-center">
-                  <div className="rounded-lg border p-3">
-                    <p className="text-xs uppercase text-muted-foreground">Round</p>
-                    <p className="text-lg font-bold">#{roundNumber}</p>
-                  </div>
-                  <div className="rounded-lg border p-3">
-                    <p className="text-xs uppercase text-muted-foreground">Time Left</p>
-                    <p className="text-lg font-bold">{timeLeft}s</p>
-                  </div>
-                  <div className="rounded-lg border p-3">
-                    <p className="text-xs uppercase text-muted-foreground">Round Points</p>
-                    <p className="text-lg font-bold">{roundPoints}</p>
-                  </div>
-                </div>
-
-                <div className="rounded-lg border p-3 text-center">
-                  <p className="text-xs uppercase text-muted-foreground">Skip Timer</p>
-                  <p className="text-lg font-bold">{canSkip ? (language === 'es' ? 'Listo' : 'Ready') : `${skipCountdown}s`}</p>
-                </div>
-
-                <div className="rounded-lg border p-3 text-center">
-                  <p className="text-xs uppercase text-muted-foreground">Photo Cards Ready</p>
-                  <p className="text-lg font-bold">{photoDeck.length}</p>
                 </div>
 
                 {winner !== null ? (
@@ -729,23 +778,13 @@ function App() {
                 ) : null}
 
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <Button onClick={() => void startRound()} disabled={isRoundActive || winner !== null || isLoadingPhotos}>
-                    {suddenDeathTeam !== null ? 'Start Sudden Death' : 'Start Round'} ({TEAM_NAMES[activeTeam]})
-                  </Button>
-                  <Button onClick={handleCorrect} disabled={!isRoundActive || !currentCard} variant="secondary">
+                  <Button onClick={handleCorrect} disabled={!isRoundActive || !currentCard} variant="secondary" size="lg" className="h-16 text-lg">
                     Correct Guess (+1)
                   </Button>
-                  <Button onClick={handleSkip} disabled={!canSkip || !currentCard} variant="outline">
+                  <Button onClick={handleSkip} disabled={!canSkip || !currentCard} variant="outline" size="lg" className="h-16 text-lg">
                     Skip {canSkip ? '' : `(in ${skipCountdown}s)`}
                   </Button>
-                  <Button onClick={endRound} disabled={!isRoundActive} variant="ghost">
-                    End Round
-                  </Button>
                 </div>
-
-                <Button className="w-full" onClick={handleResetGame} variant="destructive">
-                  Reset Game
-                </Button>
               </CardContent>
             </Card>
 
@@ -758,7 +797,7 @@ function App() {
                 {roundHistory.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No completed rounds yet.</p>
                 ) : (
-                  <div className="grid gap-2">
+                  <div className="grid max-h-[470px] gap-2 overflow-auto pr-1">
                     {roundHistory.map((entry) => (
                       <div key={`${entry.round}-${entry.team}`} className="rounded-md border p-3 text-sm">
                         <p className="font-semibold">Round {entry.round}</p>
@@ -902,10 +941,6 @@ function App() {
                   </div>
                 ))}
               </div>
-              <div className="rounded-lg border p-3 text-center">
-                <p className="text-xs uppercase text-muted-foreground">Photo Cards Ready</p>
-                <p className="text-lg font-bold">{photoDeck.length}</p>
-              </div>
               <Button onClick={() => navigate('/game')} disabled={activeEntries.length === 0} className="w-full">
                 Go To Game
               </Button>
@@ -913,6 +948,23 @@ function App() {
           </Card>
         </>
       )}
+
+      <Dialog open={isWinDialogOpen} onOpenChange={setIsWinDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{winner !== null ? `${TEAM_NAMES[winner]} wins!` : 'Game finished'}</DialogTitle>
+            <DialogDescription>
+              {winner !== null ? `${TEAM_NAMES[winner]} reached ${teamScores[winner]} points.` : 'The game is over.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsWinDialogOpen(false)}>
+              Close
+            </Button>
+            <Button onClick={handleResetGame}>Restart Game</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   )
 }
