@@ -68,6 +68,7 @@ type PersistedGameState = {
   roundNumber: number
   winner: number | null
   suddenDeathTeam: number | null
+  usedWordKeys: string[]
   photoDeck: PhotoCard[]
   roundHistory: RoundResult[]
   statusMessage: string
@@ -178,14 +179,18 @@ function App() {
   const [suddenDeathTeam, setSuddenDeathTeam] = useState<number | null>(null)
 
   const [photoDeck, setPhotoDeck] = useState<PhotoCard[]>([])
+  const [usedWordKeys, setUsedWordKeys] = useState<string[]>([])
   const [roundHistory, setRoundHistory] = useState<RoundResult[]>([])
   const [statusMessage, setStatusMessage] = useState('Loading photo words...')
   const [isLoadingPhotos, setIsLoadingPhotos] = useState(false)
   const [isWinDialogOpen, setIsWinDialogOpen] = useState(false)
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false)
+  const [isEndRoundConfirmOpen, setIsEndRoundConfirmOpen] = useState(false)
   const [hasHydrated, setHasHydrated] = useState(false)
 
   const loadingPhotosRef = useRef(false)
   const photoDeckRef = useRef<PhotoCard[]>([])
+  const usedWordKeysRef = useRef<Set<string>>(new Set())
   const previousWinnerRef = useRef<number | null>(null)
 
   const gameTotalPoints = teamScores[0] + teamScores[1]
@@ -220,6 +225,10 @@ function App() {
   }, [photoDeck])
 
   useEffect(() => {
+    usedWordKeysRef.current = new Set(usedWordKeys)
+  }, [usedWordKeys])
+
+  useEffect(() => {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) {
       setHasHydrated(true)
@@ -245,7 +254,9 @@ function App() {
       setRoundHistory(parsed.roundHistory)
       setStatusMessage(parsed.statusMessage)
       setPhotoDeck(parsed.photoDeck)
+      setUsedWordKeys(parsed.usedWordKeys ?? [])
       photoDeckRef.current = parsed.photoDeck
+      usedWordKeysRef.current = new Set(parsed.usedWordKeys ?? [])
 
       if (parsed.isRoundActive) {
         const elapsed = Math.floor((Date.now() - parsed.savedAt) / 1000)
@@ -273,9 +284,8 @@ function App() {
   }, [])
 
   const buildPhotoBatch = useCallback(
-    async (wanted: number, excludedKeys: Set<string>): Promise<PhotoCard[]> => {
+    async (wanted: number, candidates: WordEntry[], excludedKeys: Set<string>): Promise<PhotoCard[]> => {
       const batch: PhotoCard[] = []
-      const candidates = shuffle(activeEntries)
 
       for (const entry of candidates) {
         if (batch.length >= wanted) {
@@ -297,7 +307,7 @@ function App() {
 
       return batch
     },
-    [activeEntries],
+    [],
   )
 
   const topUpDeck = useCallback(
@@ -317,7 +327,19 @@ function App() {
 
       try {
         const excludedKeys = new Set(existingDeck.map((card) => card.key))
-        const newCards = await buildPhotoBatch(needed, excludedKeys)
+
+        const freshCandidates = shuffle(
+          activeEntries.filter((entry) => !excludedKeys.has(entry.en) && !usedWordKeysRef.current.has(entry.en)),
+        )
+        const freshCards = await buildPhotoBatch(needed, freshCandidates, excludedKeys)
+
+        let newCards = freshCards
+        if (newCards.length < needed) {
+          // Recycle only if we do not have enough fresh words left.
+          const recycleCandidates = shuffle(activeEntries.filter((entry) => !excludedKeys.has(entry.en)))
+          const recycledCards = await buildPhotoBatch(needed - newCards.length, recycleCandidates, excludedKeys)
+          newCards = [...newCards, ...recycledCards]
+        }
 
         if (newCards.length > 0) {
           setPhotoDeck((prev) => {
@@ -345,18 +367,23 @@ function App() {
     [activeEntries.length, buildPhotoBatch, isRoundActive, language],
   )
 
-  const drawNextCard = useCallback(() => {
+  const consumeCurrentCard = useCallback(() => {
     setPhotoDeck((prev) => {
-      if (prev.length <= 1) {
-        setStatusMessage(language === 'es' ? 'Cargando mas fotos...' : 'Loading more photos...')
+      if (prev.length === 0) {
+        return prev
       }
-      const next = prev.slice(1)
+
+      const [current, ...next] = prev
+      usedWordKeysRef.current.add(current.key)
+      setUsedWordKeys([...usedWordKeysRef.current])
       photoDeckRef.current = next
       return next
     })
-  }, [language])
+  }, [])
 
-  const endRound = useCallback(() => {
+  const finishRound = useCallback(() => {
+    consumeCurrentCard()
+
     const updatedTurns = [...turnsPlayed]
     updatedTurns[activeTeam] += 1
 
@@ -435,7 +462,7 @@ function App() {
     setRoundElapsedSeconds(0)
     setTimeLeft(roundDuration)
     setStatusMessage('Round over')
-  }, [activeTeam, roundDuration, roundNumber, roundPoints, scoreLimit, suddenDeathTeam, teamScores, turnsPlayed])
+  }, [activeTeam, consumeCurrentCard, roundDuration, roundNumber, roundPoints, scoreLimit, suddenDeathTeam, teamScores, turnsPlayed])
 
   useEffect(() => {
     if (!hasHydrated) {
@@ -459,6 +486,7 @@ function App() {
       roundNumber,
       winner,
       suddenDeathTeam,
+      usedWordKeys,
       photoDeck,
       roundHistory,
       statusMessage,
@@ -486,6 +514,7 @@ function App() {
     teamScores,
     timeLeft,
     turnsPlayed,
+    usedWordKeys,
     winner,
   ])
 
@@ -498,7 +527,7 @@ function App() {
       setTimeLeft((prev) => {
         if (prev <= 1) {
           window.clearInterval(timer)
-          endRound()
+          finishRound()
           return 0
         }
         setRoundElapsedSeconds((elapsed) => elapsed + 1)
@@ -507,7 +536,7 @@ function App() {
     }, 1000)
 
     return () => window.clearInterval(timer)
-  }, [endRound, isRoundActive])
+  }, [finishRound, isRoundActive])
 
   useEffect(() => {
     if (!hasHydrated) {
@@ -567,15 +596,21 @@ function App() {
       return
     }
 
-    if (photoDeck.length === 0) {
+    if (photoDeckRef.current.length === 0) {
       const loaded = await topUpDeck(PREFETCH_BEFORE_ROUND)
-      if (loaded === 0 && photoDeck.length === 0) {
+      if (loaded === 0 && photoDeckRef.current.length === 0) {
         setStatusMessage(
           language === 'es' ? 'No hay suficientes palabras con fotos para iniciar' : 'Not enough photo words to start',
         )
         return
       }
     }
+
+    setPhotoDeck((prev) => {
+      const shuffled = shuffle(prev)
+      photoDeckRef.current = shuffled
+      return shuffled
+    })
 
     setRoundPoints(0)
     setRoundElapsedSeconds(0)
@@ -598,9 +633,10 @@ function App() {
     })
 
     setTimeLeft((prev) => (prev < 15 ? 15 : prev))
-    drawNextCard()
+    consumeCurrentCard()
 
     if (photoDeck.length < PREFETCH_LOW_WATER) {
+      setStatusMessage(language === 'es' ? 'Cargando mas fotos...' : 'Loading more photos...')
       void topUpDeck(PREFETCH_DURING_ROUND)
     }
   }
@@ -610,9 +646,10 @@ function App() {
       return
     }
 
-    drawNextCard()
+    consumeCurrentCard()
 
     if (photoDeck.length < PREFETCH_LOW_WATER) {
+      setStatusMessage(language === 'es' ? 'Cargando mas fotos...' : 'Loading more photos...')
       void topUpDeck(PREFETCH_DURING_ROUND)
     }
   }
@@ -630,6 +667,7 @@ function App() {
     setIsRoundActive(false)
     setTimeLeft(roundDuration)
     setPhotoDeck([])
+    setUsedWordKeys([])
     setStatusMessage('Loading photo words...')
     setIsWinDialogOpen(false)
     void topUpDeck(PREFETCH_BEFORE_ROUND)
@@ -687,10 +725,10 @@ function App() {
               <Button onClick={() => void startRound()} disabled={isRoundActive || winner !== null || isLoadingPhotos}>
                 {suddenDeathTeam !== null ? 'Start Sudden Death' : 'Start Round'} ({TEAM_NAMES[activeTeam]})
               </Button>
-              <Button onClick={endRound} disabled={!isRoundActive} variant="ghost">
+              <Button onClick={() => setIsEndRoundConfirmOpen(true)} disabled={!isRoundActive} variant="ghost">
                 End Round
               </Button>
-              <Button onClick={handleResetGame} variant="destructive">
+              <Button onClick={() => setIsResetConfirmOpen(true)} variant="destructive">
                 Reset Game
               </Button>
               <Button onClick={() => navigate('/')} variant="outline" className="ml-auto">
@@ -962,6 +1000,55 @@ function App() {
               Close
             </Button>
             <Button onClick={handleResetGame}>Restart Game</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isEndRoundConfirmOpen} onOpenChange={setIsEndRoundConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>End this round?</DialogTitle>
+            <DialogDescription>
+              This will end the current round immediately and switch to the next team turn.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsEndRoundConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setIsEndRoundConfirmOpen(false)
+                finishRound()
+              }}
+            >
+              End Round
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isResetConfirmOpen} onOpenChange={setIsResetConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reset game?</DialogTitle>
+            <DialogDescription>
+              This clears scores, round history, and current round progress.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsResetConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setIsResetConfirmOpen(false)
+                handleResetGame()
+              }}
+            >
+              Reset Game
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
